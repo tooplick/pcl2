@@ -7,9 +7,19 @@ namespace PclDownloadPatch
 {
     internal static class Program
     {
-        // 工具版本号来自 csproj 的 <Version>（写入 FileVersion），发布标签须与之匹配。
-        internal static readonly string ToolVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(
-            System.Reflection.Assembly.GetExecutingAssembly().Location).FileVersion;
+        // 工具版本号来自 csproj 的 <Version>（写入 FileVersion）；MSBuild 派生时会补齐成
+        // 四段（1.1.0 → 1.1.0.0），这里去掉末尾补零的修订号，与发布标签保持一致。
+        internal static readonly string ToolVersion = TrimPaddedRevision(
+            System.Diagnostics.FileVersionInfo.GetVersionInfo(
+                System.Reflection.Assembly.GetExecutingAssembly().Location).FileVersion);
+
+        internal static string TrimPaddedRevision(string version)
+        {
+            string[] parts = version.Split('.');
+            if (parts.Length == 4 && parts[3] == "0")
+                return parts[0] + "." + parts[1] + "." + parts[2];
+            return version;
+        }
 
         [STAThread]
         private static int Main(string[] args)

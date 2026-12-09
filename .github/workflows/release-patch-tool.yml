@@ -38,6 +38,9 @@ jobs:
           if (-not (Test-Path $exe)) { throw "构建产物不存在：$exe" }
           $full = (Resolve-Path $exe).Path
           $ver = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($full).FileVersion
+          # <Version> 派生的 FileVersion 会补齐成四段（1.1.0 → 1.1.0.0），去掉末尾补零修订号
+          $p = $ver -split '\.'
+          if ($p.Count -eq 4 -and $p[3] -eq '0') { $ver = $p[0..2] -join '.' }
           $hash = (Get-FileHash $full -Algorithm SHA256).Hash.ToLowerInvariant()
           $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss UTC')
           "ver=$ver" >> $env:GITHUB_OUTPUT

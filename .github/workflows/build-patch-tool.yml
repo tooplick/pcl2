@@ -35,5 +35,8 @@ jobs:
           $exe = 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe'
           if (-not (Test-Path $exe)) { throw "构建产物不存在：$exe" }
           $ver = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $exe)).FileVersion
+          # 与 release-patch-tool.yml 一致：去掉 <Version> 派生时补齐的末尾零修订号
+          $p = $ver -split '\.'
+          if ($p.Count -eq 4 -and $p[3] -eq '0') { $ver = $p[0..2] -join '.' }
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Output "构建验证通过：v$ver / SHA-256: $hash"
