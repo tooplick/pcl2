@@ -7,6 +7,10 @@ namespace PclDownloadPatch
 {
     internal static class Program
     {
+        // 工具版本号来自 csproj 的 <Version>（写入 FileVersion），发布标签须与之匹配。
+        internal static readonly string ToolVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(
+            System.Reflection.Assembly.GetExecutingAssembly().Location).FileVersion;
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -26,6 +30,7 @@ namespace PclDownloadPatch
         {
             try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
 
+            Console.WriteLine("PCL Download Patch v" + ToolVersion);
             string input = args[0];
             string output = args.Length > 1 ? args[1] : null;
             string temp = null;

@@ -145,7 +145,7 @@ namespace PclDownloadPatch
             // 底部信息（tooplick 为可点击的 GitHub 链接）
             footer = new LinkLabel
             {
-                Text = "作者: tooplick",
+                Text = "作者: tooplick · v" + Program.ToolVersion,
                 Dock = DockStyle.Fill,
                 Font = new Font("Segoe UI", 8.5F),
                 ForeColor = Color.FromArgb(150, 160, 174),
