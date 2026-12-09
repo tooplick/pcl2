@@ -47,7 +47,7 @@ dotnet build .\PclDownloadPatch.csproj -c Release
 
 - 工具版本号在 `PclDownloadPatch.csproj` 的 `<Version>` 定义，GUI 底部与 CLI 首行都会显示。
 - 改完源码直接推送即可，CI（`build-patch-tool.yml`）只做构建验证，**构建产物不进入仓库**。
-- 发布新版本：更新 `<Version>`，推送 `v<版本号>` 标签（须与 `<Version>` 一致，CI 会校验），`release-patch-tool.yml` 自动构建并把 exe 发布到 [GitHub Releases](https://github.com/tooplick/pcl2/releases)。
+- 发布新版本：更新 `<Version>`，推送 `v<版本号>` 标签（须与 `<Version>` 一致，CI 会校验），`release-patch-tool.yml` 自动构建并打包为 `PCL-Download-Patch.zip`（内含 `PCL Download Patch.exe`）发布到 [GitHub Releases](https://github.com/tooplick/pcl2/releases)。
 
 本工具源码以 MIT 许可发布，声明见 [LICENSE](LICENSE)；Mono.Cecil 0.10.4 同样采用 MIT 许可，版权和许可文本见 `MONO-CECIL-LICENSE.txt`。
 

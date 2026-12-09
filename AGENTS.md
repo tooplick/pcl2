@@ -12,7 +12,7 @@
 - `PclDownloadPatch/` 是第三方 WinForms 工具源码，已实现两条基线策略：`PatchRestrictedBuild299`（2.99.0.0 / 2.99.0.1，编译期删除需重建）与 `PatchRestrictedBuild2991`（2.99.1.0 / 2.99.1.1，`HasDeveloperKey` 运行时守卫恒真化）。
 - 补丁 exe 不属于历史版本归档；不要放进 `versions/`。
 - **任何构建产物都不进仓库**：不要提交 `PclDownloadPatch/bin/` 下的产物，仓库根目录也不保存补丁 exe。改完源码直接推送即可，CI（`build-patch-tool.yml`）只做构建验证。
-- 发布新版本：更新 `PclDownloadPatch.csproj` 的 `<Version>`（GUI 与 CLI 会显示），提交后推送 `v<版本号>` 标签（须与 `<Version>` 一致），CI（`release-patch-tool.yml`）自动构建并发布到 GitHub Releases。
+- 发布新版本：更新 `PclDownloadPatch.csproj` 的 `<Version>`（GUI 与 CLI 会显示），提交后推送 `v<版本号>` 标签（须与 `<Version>` 一致），CI（`release-patch-tool.yml`）自动构建并打包为 `PCL-Download-Patch.zip`（内含 `PCL Download Patch.exe`）发布到 GitHub Releases。
 - 修改补丁步骤时必须重新用原版 exe 测试（2.99.0.0 基准为 436 个方法），JIT 校验需全部方法通过，并做启动烟测。
 - 发布工具前检查 PCL 官方许可条款，并保留 Mono.Cecil MIT 许可（`MONO-CECIL-LICENSE.txt`）及本工具自身的 MIT 声明（`PclDownloadPatch/LICENSE`）。
 

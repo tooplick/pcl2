@@ -8,7 +8,7 @@
 
 2.99.0.0 及之后版本的 PCL 下载功能受限。本仓库提供独立制作的 GUI 补丁工具，可解除该限制：
 
-- **直接下载**：[PCL Download Patch.exe（GitHub Releases）](https://github.com/tooplick/pcl2/releases/latest)（推送 `v<版本号>` 标签时由 CI 自动构建并发布，构建产物不进入仓库）
+- **直接下载**：[PCL-Download-Patch.zip（GitHub Releases）](https://github.com/tooplick/pcl2/releases/latest)（推送 `v<版本号>` 标签时由 CI 自动构建并发布，压缩包内为 `PCL Download Patch.exe`；构建产物不进入仓库）
 
 - 源码位于 `PclDownloadPatch/`，构建方法见 [PclDownloadPatch/README.md](PclDownloadPatch/README.md)
 

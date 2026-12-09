@@ -2,7 +2,8 @@ name: Release Patch Tool
 
 # 推送 vX.Y.Z 标签时自动构建补丁工具并发布到 GitHub Releases。
 # - 版本号以 PclDownloadPatch/PclDownloadPatch.csproj 的 <Version> 为准，标签必须与之匹配；
-# - 构建产物只作为 Release 附件分发，不进入仓库（仓库根目录不保存补丁 exe）。
+# - 产物打包为 PCL-Download-Patch.zip（内含 PCL Download Patch.exe）作为 Release 附件，
+#   不进入仓库（GitHub 资产名不支持空格，直传 exe 会被改名，故用 zip 保住内部文件名）。
 on:
   push:
     tags: ['v*']
@@ -62,9 +63,10 @@ jobs:
         run: |
           $tag = '${{ github.ref_name }}'
           $ver = '${{ steps.buildinfo.outputs.ver }}'
-          $hash = '${{ steps.buildinfo.outputs.sha256 }}'
           $stamp = '${{ steps.buildinfo.outputs.stamp }}'
-          Copy-Item 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe' 'PCL Download Patch.exe' -Force
-          $notes = "PCL 下载补丁工具 v$ver。`n`n- 已适配基线：2.99.0.0 / 2.99.0.1（重建式）、2.99.1.0 / 2.99.1.1（守卫恒真式）`n- SHA-256：$hash`n- 构建时间：$stamp`n`n构建产物仅通过 Releases 分发，不进入仓库。"
-          gh release create $tag --title $tag --notes $notes 'PCL Download Patch.exe'
+          # 打包为 PCL-Download-Patch.zip，内部文件名保持 PCL Download Patch.exe
+          Compress-Archive -Path 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe' -DestinationPath 'PCL-Download-Patch.zip' -Force
+          $zipHash = (Get-FileHash 'PCL-Download-Patch.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          $notes = "PCL 下载补丁工具 v$ver。`n`n- 已适配基线：2.99.0.0 / 2.99.0.1（重建式）、2.99.1.0 / 2.99.1.1（守卫恒真式）`n- 压缩包：PCL-Download-Patch.zip（内含 PCL Download Patch.exe）`n- zip SHA-256：$zipHash`n- 构建时间：$stamp`n`n构建产物仅通过 Releases 分发，不进入仓库。"
+          gh release create $tag --title $tag --notes $notes 'PCL-Download-Patch.zip'
           Write-Output "已发布 Release：$tag"
