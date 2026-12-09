@@ -63,5 +63,5 @@ jobs:
           $stamp = '${{ steps.buildinfo.outputs.stamp }}'
           Copy-Item 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe' 'PCL Download Patch.exe' -Force
           $notes = "PCL 下载补丁工具 v$ver。`n`n- 已适配基线：2.99.0.0 / 2.99.0.1（重建式）、2.99.1.0 / 2.99.1.1（守卫恒真式）`n- SHA-256：$hash`n- 构建时间：$stamp`n`n构建产物仅通过 Releases 分发，不进入仓库。"
-          gh release create $tag --title "PCL Download Patch v$ver" --notes $notes 'PCL Download Patch.exe'
+          gh release create $tag --title $tag --notes $notes 'PCL Download Patch.exe'
           Write-Output "已发布 Release：$tag"
