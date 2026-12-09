@@ -21,6 +21,7 @@ static class McDownloadPatch
     {
         "PclPatchPendingPackFile",
         "PclPatchModpackInstallWorker",
+        "PclPatchDevKeyBypass",
     };
 
     // 供 UI 在打补丁前调用：识别出已处理过的文件时直接提示，不再进入补丁流程
@@ -86,6 +87,9 @@ static class McDownloadPatch
     private static readonly (Version MinVersion, Action Strategy)[] VersionStrategies =
     {
         (new Version(2, 99, 0, 0), PatchRestrictedBuild299),
+        // 2.99.0.1 在五个补丁点的 IL 结构与 2.99.0.0 完全一致（仅提示文案变化），
+        // 命中上一条基线即可；2.99.1.0 起受限入口改为 HasDeveloperKey 运行时守卫。
+        (new Version(2, 99, 1, 0), PatchRestrictedBuild2991),
     };
 
     static void ApplyVersionStrategy(Version version)
@@ -119,6 +123,47 @@ static class McDownloadPatch
 
         PatchResourceDetailInstall();
         Log("[完成] PageDownloadResourceDetail::InitializeStackResourceVersions");
+    }
+
+    // ---------------- 2.99.1.x 策略 ----------------
+    // 2.99.1.0 起，官方不再从 IL 中删除受限功能，而是给完整实现加运行时守卫：
+    // 每个受限入口均以 `call ModSecret::get_HasDeveloperKey(); brcc <分支>` 开头，
+    // 无开发者密钥时落入「不再提供下载」的受限分支。五个受限入口与 299 策略一一对应：
+    //   1. PageDownloadInstall.LoaderInit —— 真实 DlClientListLoader 分支
+    //   2. PageDownloadModify.LoadInstanceFinished —— CardMinecraft 可见性
+    //   3. ModModpack.ModpackInstall(String,String,String) —— 整合包 Select Case 分发
+    //   4. ModModpack.ModpackInstall() —— 整合包选择对话框
+    //   5. PageDownloadResourceDetail.InitializeStackResourceVersions —— 安装按钮
+    // 策略：把守卫调用替换为 ldc.i4.1（恒真，栈形状不变），让官方自带的完整实现分支
+    // 直接生效，无需像 299 那样重建被删除的代码。（FormMain 中还有第 6 处守卫，
+    // 仅影响受限异常的报错方式，不拦截功能，不处理。）
+
+    static void PatchRestrictedBuild2991()
+    {
+        InjectDevKeyBypassMarker();
+
+        PatchDevKeyGuardLoaderInit();
+        Log("[完成] PageDownloadInstall::LoaderInit");
+
+        PatchDevKeyGuardModifyVisibility();
+        Log("[完成] PageDownloadModify::LoadInstanceFinished");
+
+        PatchDevKeyGuardModpackDispatch();
+        Log("[完成] ModModpack::ModpackInstall(String,String,String)");
+
+        PatchDevKeyGuardModpackDialog();
+        Log("[完成] ModModpack::ModpackInstall()");
+
+        PatchDevKeyGuardResourceVersions();
+        Log("[完成] PageDownloadResourceDetail::InitializeStackResourceVersions");
+    }
+
+    // 本策略不改方法体结构，补丁后 IL 中已无 get_HasDeveloperKey 调用可供二次识别；
+    // 注入标记字段（进入 PatchMarkers）供 IsAlreadyPatched 识别已处理文件。
+    static void InjectDevKeyBypassMarker()
+    {
+        FindType("PCL.ModModpack").Fields.Add(new FieldDefinition("PclPatchDevKeyBypass",
+            FieldAttributes.Private | FieldAttributes.Static, mod.TypeSystem.String));
     }
 
     static void Log(string message)
@@ -695,5 +740,167 @@ static class McDownloadPatch
         seq.Add(Instruction.Create(OpCodes.Callvirt, toListItem));
 
         foreach (var s in seq) il.InsertBefore(tail, s);
+    }
+
+    // ---------------- DevKey guard helpers（2.99.1.x）----------------
+
+    // 在方法内定位 `call ModSecret::get_HasDeveloperKey`，返回指令下标；
+    // 其后必须紧跟条件转移，否则视为结构已变化（安全回退）。
+    static int FindDevKeyGuard(MethodDefinition m, string site)
+    {
+        var ins = m.Body.Instructions;
+        for (int i = 0; i + 1 < ins.Count; i++)
+        {
+            var mr = ins[i].Operand as MethodReference;
+            if (mr == null || mr.Name != "get_HasDeveloperKey") continue;
+            if (mr.DeclaringType.FullName != "PCL.ModSecret") continue;
+            var op = ins[i + 1].OpCode.Code;
+            if (op != Code.Brtrue && op != Code.Brtrue_S && op != Code.Brfalse && op != Code.Brfalse_S)
+                throw new Exception(site + "：HasDeveloperKey 守卫后缺少条件跳转");
+            return i;
+        }
+        throw new Exception(site + "：未找到 ModSecret::get_HasDeveloperKey 守卫");
+    }
+
+    // 守卫恒真替换：call（无参、压入 bool）→ ldc.i4.1，栈形状不变。
+    static void BypassDevKeyGuard(IList<Instruction> ins, int gi)
+    {
+        ins[gi].OpCode = OpCodes.Ldc_I4_1;
+        ins[gi].Operand = null;
+    }
+
+    // 校验守卫后条件跳转的方向：守卫为真时应跳转（brtrue）还是不应跳转（brfalse）。
+    // 方向与预期不符即视为结构变化，中止而不写文件。
+    static void RequireGuardBranch(IList<Instruction> ins, int gi, bool brtrueExpected, string site)
+    {
+        var op = ins[gi + 1].OpCode.Code;
+        bool isBrtrue = op == Code.Brtrue || op == Code.Brtrue_S;
+        if (isBrtrue != brtrueExpected)
+            throw new Exception(site + "：守卫跳转方向与预期不符（" + op + "）");
+    }
+
+    static int IndexOfInstr(IList<Instruction> ins, Instruction target)
+    {
+        for (int i = 0; i < ins.Count; i++)
+            if (object.ReferenceEquals(ins[i], target)) return i;
+        throw new Exception("branch target not found");
+    }
+
+    // 自 from 起最多 window 条指令内查找名为 name 的成员引用（方法或字段），
+    // 用于确认守卫分支确实通向官方完整实现。
+    static bool HasMemberRef(IList<Instruction> ins, Instruction from, int window, string name)
+    {
+        int start = IndexOfInstr(ins, from);
+        for (int i = start; i < Math.Min(ins.Count, start + window); i++)
+        {
+            var mr = ins[i].Operand as MethodReference;
+            if (mr != null && mr.Name == name) return true;
+            var fr = ins[i].Operand as FieldReference;
+            if (fr != null && fr.Name == name) return true;
+        }
+        return false;
+    }
+
+    static bool HasOpCode(IList<Instruction> ins, Instruction from, int window, Code code)
+    {
+        int start = IndexOfInstr(ins, from);
+        for (int i = start; i < Math.Min(ins.Count, start + window); i++)
+            if (ins[i].OpCode.Code == code) return true;
+        return false;
+    }
+
+    // Patch 1（2.99.1.x）：LoaderInit 的 brtrue 指向真实 DlClientListLoader 分支。
+    static void PatchDevKeyGuardLoaderInit()
+    {
+        var m = FindMethod(FindType("PCL.PageDownloadInstall"), "LoaderInit", 0);
+        var ins = m.Body.Instructions;
+        int gi = FindDevKeyGuard(m, "LoaderInit");
+        RequireGuardBranch(ins, gi, true, "LoaderInit");
+        if (!HasMemberRef(ins, (Instruction)ins[gi + 1].Operand, 16, "DlClientListLoader"))
+            throw new Exception("LoaderInit：完整分支中未找到 DlClientListLoader");
+        BypassDevKeyGuard(ins, gi);
+    }
+
+    // Patch 2（2.99.1.x）：CardMinecraft.Visibility = If(HasDeveloperKey, Visible, Collapsed)。
+    // IL 形如 `call 守卫 / brfalse→折叠 / ldc.i4.0 / br.s→setVis / ldc.i4.2 / set_Visibility`，
+    // 守卫恒真后落入 ldc.i4.0（Visible）分支。
+    static void PatchDevKeyGuardModifyVisibility()
+    {
+        var m = FindMethod(FindType("PCL.PageDownloadModify"), "LoadInstanceFinished", 1);
+        var ins = m.Body.Instructions;
+        int gi = FindDevKeyGuard(m, "LoadInstanceFinished");
+        var prev = ins[gi - 1].Operand as MethodReference;
+        if (prev == null || prev.Name != "get_CardMinecraft")
+            throw new Exception("LoadInstanceFinished：守卫前不是 get_CardMinecraft");
+        RequireGuardBranch(ins, gi, false, "LoadInstanceFinished");
+        if (ins[gi + 2].OpCode.Code != Code.Ldc_I4_0)
+            throw new Exception("LoadInstanceFinished：守卫真值分支不是 Visible");
+        if (ins[gi + 4].OpCode.Code != Code.Ldc_I4_2 ||
+            !object.ReferenceEquals(ins[gi + 1].Operand, ins[gi + 4]))
+            throw new Exception("LoadInstanceFinished：守卫假值分支不是 Collapsed");
+        var setVis = ins[gi + 5].Operand as MethodReference;
+        if (setVis == null || setVis.Name != "set_Visibility")
+            throw new Exception("LoadInstanceFinished：未找到 set_Visibility");
+        BypassDevKeyGuard(ins, gi);
+    }
+
+    // Patch 3（2.99.1.x）：brtrue 越过 throw 进入官方 Select Case 分发（switch）。
+    static void PatchDevKeyGuardModpackDispatch()
+    {
+        var m = FindMethod(FindType("PCL.ModModpack"), "ModpackInstall", 3);
+        var ins = m.Body.Instructions;
+        int gi = FindDevKeyGuard(m, "ModpackInstall(3)");
+        RequireGuardBranch(ins, gi, true, "ModpackInstall(3)");
+        var ctor = ins[gi + 3].Operand as MethodReference;
+        if (ins[gi + 2].OpCode.Code != Code.Ldstr ||
+            ctor == null || ctor.DeclaringType.FullName != "System.Exception" || ctor.Parameters.Count != 1 ||
+            ins[gi + 4].OpCode.Code != Code.Throw)
+            throw new Exception("ModpackInstall(3)：守卫回落处不是 throw 限制异常");
+        if (!HasOpCode(ins, (Instruction)ins[gi + 1].Operand, 4, Code.Switch))
+            throw new Exception("ModpackInstall(3)：完整分支中未找到 switch 分发");
+        if (!HasMemberRef(ins, (Instruction)ins[gi + 1].Operand, 32, "InstallPackCurseForge"))
+            throw new Exception("ModpackInstall(3)：完整分支中未找到 InstallPack 调用");
+        BypassDevKeyGuard(ins, gi);
+    }
+
+    // Patch 4（2.99.1.x）：brtrue 越过 Hint 提示进入官方整合包选择对话框（SelectFile）。
+    static void PatchDevKeyGuardModpackDialog()
+    {
+        var m = FindMethod(FindType("PCL.ModModpack"), "ModpackInstall", 0);
+        var ins = m.Body.Instructions;
+        int gi = FindDevKeyGuard(m, "ModpackInstall()");
+        RequireGuardBranch(ins, gi, true, "ModpackInstall()");
+        var hint = ins[gi + 5].Operand as MethodReference;
+        if (ins[gi + 2].OpCode.Code != Code.Ldstr ||
+            ins[gi + 3].OpCode.Code != Code.Ldc_I4_2 ||
+            ins[gi + 4].OpCode.Code != Code.Ldc_I4_1 ||
+            hint == null || hint.Name != "Hint" || hint.Parameters.Count != 3 ||
+            hint.DeclaringType.FullName != "PCL.ModMain" ||
+            ins[gi + 6].OpCode.Code != Code.Ret)
+            throw new Exception("ModpackInstall()：守卫回落处不是 Hint 提示");
+        if (!HasMemberRef(ins, (Instruction)ins[gi + 1].Operand, 64, "SelectFile"))
+            throw new Exception("ModpackInstall()：完整分支中未找到 SelectFile 对话框");
+        BypassDevKeyGuard(ins, gi);
+    }
+
+    // Patch 5（2.99.1.x）：守卫恒真后落入 TargetResourceType 检查，
+    // 整合包资源恢复 Install_Click 一级按钮，其余资源仍走仅保存变体。
+    static void PatchDevKeyGuardResourceVersions()
+    {
+        var m = FindMethod(FindType("PCL.PageDownloadResourceDetail"), "InitializeStackResourceVersions", 1);
+        var ins = m.Body.Instructions;
+        int gi = FindDevKeyGuard(m, "InitializeStackResourceVersions");
+        RequireGuardBranch(ins, gi, false, "InitializeStackResourceVersions");
+        var fld = ins[gi + 3].Operand as FieldReference;
+        if (fld == null || fld.Name != "TargetResourceType")
+            throw new Exception("InitializeStackResourceVersions：守卫真值分支未检查 TargetResourceType");
+        if (ins[gi + 4].OpCode.Code != Code.Ldc_I4_2)
+            throw new Exception("InitializeStackResourceVersions：TargetResourceType 比较值不是 ModPack");
+        var bne = ins[gi + 5].OpCode.Code;
+        if (bne != Code.Bne_Un && bne != Code.Bne_Un_S)
+            throw new Exception("InitializeStackResourceVersions：缺少 TargetResourceType 条件跳转");
+        if (!HasMemberRef(ins, ins[gi + 2], 32, "ToListItem"))
+            throw new Exception("InitializeStackResourceVersions：完整分支中未找到 ToListItem");
+        BypassDevKeyGuard(ins, gi);
     }
 }
