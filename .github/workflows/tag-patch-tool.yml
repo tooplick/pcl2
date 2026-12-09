@@ -1,0 +1,69 @@
+name: Tag Patch Tool
+
+# 提交更改 PclDownloadPatch.csproj 时触发版本检查：读取 csproj 的 <Version>，
+# 若 v<版本号> 标签尚不存在（即版本号发生了更新），自动打 tag 并推送，
+# 随后显式派发 release-patch-tool.yml 执行构建发布。
+# 注意：GITHUB_TOKEN 推送的 tag 不会触发 push 事件的工作流（GitHub 限制），
+# 因此自动路径必须通过 workflow_dispatch 派发，不能依赖 push 标签触发。
+on:
+  push:
+    branches: [main]
+    paths: ['PclDownloadPatch/PclDownloadPatch.csproj']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: tag-patch-tool-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 读取 csproj 版本号
+        id: ver
+        shell: bash
+        run: |
+          ver=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' PclDownloadPatch/PclDownloadPatch.csproj | head -n1 | tr -d ' \r\n\t')
+          if [ -z "$ver" ]; then echo "未能在 csproj 中读取 <Version>"; exit 1; fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "读取到版本号：$ver"
+
+      - name: 检查 v 标签是否已存在
+        id: check
+        shell: bash
+        run: |
+          if git ls-remote --exit-code origin "refs/tags/v${{ steps.ver.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "标签 v${{ steps.ver.outputs.version }} 已存在（版本未更新），跳过发布。"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "检测到版本更新：v${{ steps.ver.outputs.version }}"
+          fi
+
+      - name: 自动打 tag 并推送
+        if: steps.check.outputs.exists == 'false'
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tag="v${{ steps.ver.outputs.version }}"
+          git tag -a "$tag" -m "PCL Download Patch $tag"
+          git push origin "$tag"
+          echo "已自动创建并推送标签：$tag"
+
+      - name: 派发发布工作流
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="v${{ steps.ver.outputs.version }}"
+          gh workflow run release-patch-tool.yml --ref "$tag" -f tag="$tag"
+          echo "已派发 release-patch-tool.yml 发布 $tag"

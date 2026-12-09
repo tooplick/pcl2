@@ -1,26 +1,47 @@
 name: Release Patch Tool
 
-# 推送 vX.Y.Z 标签时自动构建补丁工具并发布到 GitHub Releases。
-# - 版本号以 PclDownloadPatch/PclDownloadPatch.csproj 的 <Version> 为准，标签必须与之匹配；
-# - 产物打包为 PCL-Download-Patch.zip（内含 PCL Download Patch.exe）作为 Release 附件，
-#   不进入仓库（GitHub 资产名不支持空格，直传 exe 会被改名，故用 zip 保住内部文件名）。
+# 发布补丁工具到 GitHub Releases，两条触发路径：
+#   1. 手动（或个人凭据）推送 vX.Y.Z 标签直接发布；
+#   2. 由 tag-patch-tool.yml 检测到 csproj <Version> 更新时自动打 tag 后派发
+#      （GITHUB_TOKEN 推送的标签不触发 push 事件，自动路径必须显式派发）。
+# - 版本号以 PclDownloadPatch/PclDownloadPatch.csproj 的 <Version> 为准，标签须与之一致；
+# - 产物打包为 PCL-Download-Patch.zip（内含 PCL Download Patch.exe），不进入仓库
+#   （GitHub 资产名不支持空格，直传 exe 会被改名，故用 zip 保住内部文件名）。
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的标签（vX.Y.Z），须与该标签提交的 <Version> 一致'
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-patch-tool-${{ github.ref }}
+  group: release-patch-tool-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   release:
     runs-on: windows-latest
     steps:
-      - name: 检出仓库
+      - name: 解析发布标签
+        id: tag
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') { $tag = '${{ inputs.tag }}' }
+          else { $tag = '${{ github.ref_name }}' }
+          if (-not ($tag -match '^v\d')) { throw "非法标签：$tag" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Output "发布标签：$tag"
+
+      - name: 检出标签提交
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
 
       - name: 安装 .NET SDK
         uses: actions/setup-dotnet@v4
@@ -52,21 +73,27 @@ jobs:
       - name: 校验标签与版本号一致
         shell: pwsh
         run: |
-          $tag = '${{ github.ref_name }}' -replace '^v', ''
+          $tag = '${{ steps.tag.outputs.tag }}' -replace '^v', ''
           $ver = '${{ steps.buildinfo.outputs.ver }}'
           if ($tag -ne $ver) { throw "标签 v$tag 与工具版本 v$ver 不一致，请先更新 csproj 的 <Version>" }
 
-      - name: 发布到 GitHub Releases
+      - name: 打包并发布到 GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $tag = '${{ github.ref_name }}'
+          $tag = '${{ steps.tag.outputs.tag }}'
           $ver = '${{ steps.buildinfo.outputs.ver }}'
           $stamp = '${{ steps.buildinfo.outputs.stamp }}'
           # 打包为 PCL-Download-Patch.zip，内部文件名保持 PCL Download Patch.exe
           Compress-Archive -Path 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe' -DestinationPath 'PCL-Download-Patch.zip' -Force
           $zipHash = (Get-FileHash 'PCL-Download-Patch.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
           $notes = "PCL 下载补丁工具 v$ver。`n`n- 已适配基线：2.99.0.0 / 2.99.0.1（重建式）、2.99.1.0 / 2.99.1.1（守卫恒真式）`n- 压缩包：PCL-Download-Patch.zip（内含 PCL Download Patch.exe）`n- zip SHA-256：$zipHash`n- 构建时间：$stamp`n`n构建产物仅通过 Releases 分发，不进入仓库。"
-          gh release create $tag --title $tag --notes $notes 'PCL-Download-Patch.zip'
-          Write-Output "已发布 Release：$tag"
+          if (gh release view $tag) {
+            gh release upload $tag 'PCL-Download-Patch.zip' --clobber
+            gh release edit $tag --title $tag --notes $notes
+            Write-Output "Release $tag 已存在，已更新附件与说明。"
+          } else {
+            gh release create $tag --title $tag --notes $notes 'PCL-Download-Patch.zip'
+            Write-Output "已发布 Release：$tag"
+          }
