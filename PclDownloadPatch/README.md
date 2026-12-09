@@ -15,6 +15,7 @@ PCL Download Patch.exe <输入exe> [输出exe]
 
 - 仅给输入文件：与拖入窗口效果相同，补丁成功后直接替换原文件。
 - 同时给输出路径：只生成补丁副本，不修改原文件（自动化验证用）。
+- 首行输出工具版本（`PCL Download Patch v<版本号>`）。
 - 退出码：`0` 补丁成功；`1` 无需处理（版本低于 2.99.0.0 或已打过补丁）；`2` 处理失败（错误信息输出到 stderr）。
 
 ## 版本策略
@@ -34,14 +35,20 @@ PCL Download Patch.exe <输入exe> [输出exe]
 
 1. 在 Visual Studio 中打开 `PclDownloadPatch.csproj`。
 2. 还原并构建 `Release`。
-3. 产物位于 `bin\Release\net48\PCL Download Patch.exe`，Mono.Cecil 依赖嵌入在 exe 中。CI 会把它复制到仓库根目录并提交，供访客直接下载。
-
-本工具源码以 MIT 许可发布，声明见 [LICENSE](LICENSE)；Mono.Cecil 0.10.4 同样采用 MIT 许可，版权和许可文本见 `MONO-CECIL-LICENSE.txt`。
+3. 产物位于 `bin\Release\net48\PCL Download Patch.exe`，Mono.Cecil 依赖嵌入在 exe 中。
 
 命令行构建：
 
 ```powershell
 dotnet build .\PclDownloadPatch.csproj -c Release
 ```
+
+## 版本与发布
+
+- 工具版本号在 `PclDownloadPatch.csproj` 的 `<Version>` 定义，GUI 底部与 CLI 首行都会显示。
+- 改完源码直接推送即可，CI（`build-patch-tool.yml`）只做构建验证，**构建产物不进入仓库**。
+- 发布新版本：更新 `<Version>`，推送 `v<版本号>` 标签（须与 `<Version>` 一致，CI 会校验），`release-patch-tool.yml` 自动构建并把 exe 发布到 [GitHub Releases](https://github.com/tooplick/pcl2/releases)。
+
+本工具源码以 MIT 许可发布，声明见 [LICENSE](LICENSE)；Mono.Cecil 0.10.4 同样采用 MIT 许可，版权和许可文本见 `MONO-CECIL-LICENSE.txt`。
 
 发布前须分别测试低于 2.99.0.0 的原版文件（应只显示“该版本无下载限制”）和受限版文件（应验证补丁结果及直接替换行为）。不要把补丁版 exe 加入 `versions/`。

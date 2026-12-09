@@ -8,7 +8,7 @@
 
 2.99.0.0 及之后版本的 PCL 下载功能受限。本仓库提供独立制作的 GUI 补丁工具，可解除该限制：
 
-- **直接下载**：[PCL Download Patch.exe](https://raw.githubusercontent.com/tooplick/pcl2/main/PCL%20Download%20Patch.exe)（由 CI 自动构建并提交到仓库根目录）
+- **直接下载**：[PCL Download Patch.exe（GitHub Releases）](https://github.com/tooplick/pcl2/releases/latest)（推送 `v<版本号>` 标签时由 CI 自动构建并发布，构建产物不进入仓库）
 
 - 源码位于 `PclDownloadPatch/`，构建方法见 [PclDownloadPatch/README.md](PclDownloadPatch/README.md)
 
@@ -39,7 +39,7 @@
 
 - 每个版本单独存放于 `versions/` 下以版本号命名的目录中（如 `versions/v2.13.1.1/`）；目录仅保存官方原始 exe，不包含运行时生成的日志、设置或游戏数据。
 - 目录内的 `Plain Craft Launcher 2.exe` 即该版本的可执行文件，双击即可运行，无需安装。
-- 新增历史版本时，请新建对应版本号目录并放入原始文件，同时在上方版本列表补充一行、在 [versions/CHECKSUMS.txt](versions/CHECKSUMS.txt) 追加对应 SHA-256。
+- 新增历史版本时，请新建对应版本号目录并放入原始文件，同时在上方版本列表补充一行、在 [versions/CHECKSUMS.txt](versions/CHECKSUMS.txt) 追加对应 SHA-256；**2.99.0.0 之后的官方版本不再归档**，`versions/` 以 2.99.0.0 为最后条目。
 - 贡献方式与命名约定请参阅 [贡献指南](CONTRIBUTING.md)。
 
 ## 分发许可

@@ -1,6 +1,7 @@
 # 更新版本存档
 
 - 归档原始可执行文件统一存放于 `versions/v<版本号>/`。
+- **2.99.0.0 之后的官方版本不再归档**：`versions/` 以 2.99.0.0 为最后条目，不要为 2.99.0.1 及更新版本新增目录；补丁工具仍按需适配新版本的解除限制策略。
 - 所有 README raw 下载链接都必须包含 `versions/` 路径段。
 - `versions/` 里仅保留官方原始 exe，不要提交 PCL 运行目录、日志、配置或 Minecraft 数据。
 - 添加文件时对照来源仓库历史 blob/hash，确认二进制未被修改。
@@ -10,7 +11,8 @@
 
 - `PclDownloadPatch/` 是第三方 WinForms 工具源码，已实现两条基线策略：`PatchRestrictedBuild299`（2.99.0.0 / 2.99.0.1，编译期删除需重建）与 `PatchRestrictedBuild2991`（2.99.1.0 / 2.99.1.1，`HasDeveloperKey` 运行时守卫恒真化）。
 - 补丁 exe 不属于历史版本归档；不要放进 `versions/`。
-- 构建产物只由 CI（`build-patch-tool.yml`）自动提交到仓库根目录；不要手动提交 `PclDownloadPatch/bin/` 下的任何产物，改完源码直接推送即可，CI 会跟进构建。
+- **任何构建产物都不进仓库**：不要提交 `PclDownloadPatch/bin/` 下的产物，仓库根目录也不保存补丁 exe。改完源码直接推送即可，CI（`build-patch-tool.yml`）只做构建验证。
+- 发布新版本：更新 `PclDownloadPatch.csproj` 的 `<Version>`（GUI 与 CLI 会显示），提交后推送 `v<版本号>` 标签（须与 `<Version>` 一致），CI（`release-patch-tool.yml`）自动构建并发布到 GitHub Releases。
 - 修改补丁步骤时必须重新用原版 exe 测试（2.99.0.0 基准为 436 个方法），JIT 校验需全部方法通过，并做启动烟测。
 - 发布工具前检查 PCL 官方许可条款，并保留 Mono.Cecil MIT 许可（`MONO-CECIL-LICENSE.txt`）及本工具自身的 MIT 声明（`PclDownloadPatch/LICENSE`）。
 

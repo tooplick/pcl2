@@ -1,0 +1,67 @@
+name: Release Patch Tool
+
+# 推送 vX.Y.Z 标签时自动构建补丁工具并发布到 GitHub Releases。
+# - 版本号以 PclDownloadPatch/PclDownloadPatch.csproj 的 <Version> 为准，标签必须与之匹配；
+# - 构建产物只作为 Release 附件分发，不进入仓库（仓库根目录不保存补丁 exe）。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-patch-tool-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: 构建（Release / net48）
+        shell: pwsh
+        run: dotnet build ./PclDownloadPatch/PclDownloadPatch.csproj -c Release
+
+      - name: 读取版本号并计算 SHA-256
+        id: buildinfo
+        shell: pwsh
+        run: |
+          $exe = 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe'
+          if (-not (Test-Path $exe)) { throw "构建产物不存在：$exe" }
+          $full = (Resolve-Path $exe).Path
+          $ver = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($full).FileVersion
+          $hash = (Get-FileHash $full -Algorithm SHA256).Hash.ToLowerInvariant()
+          $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss UTC')
+          "ver=$ver" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "stamp=$stamp" >> $env:GITHUB_OUTPUT
+          Write-Output "工具版本：v$ver / SHA-256：$hash"
+
+      - name: 校验标签与版本号一致
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}' -replace '^v', ''
+          $ver = '${{ steps.buildinfo.outputs.ver }}'
+          if ($tag -ne $ver) { throw "标签 v$tag 与工具版本 v$ver 不一致，请先更新 csproj 的 <Version>" }
+
+      - name: 发布到 GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $ver = '${{ steps.buildinfo.outputs.ver }}'
+          $hash = '${{ steps.buildinfo.outputs.sha256 }}'
+          $stamp = '${{ steps.buildinfo.outputs.stamp }}'
+          Copy-Item 'PclDownloadPatch/bin/Release/net48/PCL Download Patch.exe' 'PCL Download Patch.exe' -Force
+          $notes = "PCL 下载补丁工具 v$ver。`n`n- 已适配基线：2.99.0.0 / 2.99.0.1（重建式）、2.99.1.0 / 2.99.1.1（守卫恒真式）`n- SHA-256：$hash`n- 构建时间：$stamp`n`n构建产物仅通过 Releases 分发，不进入仓库。"
+          gh release create $tag --title "PCL Download Patch v$ver" --notes $notes 'PCL Download Patch.exe'
+          Write-Output "已发布 Release：$tag"
